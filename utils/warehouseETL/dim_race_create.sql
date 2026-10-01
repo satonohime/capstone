@@ -1,4 +1,4 @@
-CREATE TABLE EDB2Warehouse.dbo.Dim_Race (
+CREATE TABLE EDBWarehouse.dbo.Dim_Race (
     Race_SK INT IDENTITY(1,1) PRIMARY KEY,
     RaceID_Full VARCHAR(20),
     Year INT,

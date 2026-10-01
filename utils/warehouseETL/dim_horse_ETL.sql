@@ -1,57 +1,48 @@
-INSERT INTO EDB2Warehouse.dbo.Dim_Horse (
+INSERT INTO EDBWarehouse.dbo.Dim_Horse (
+    Bamei,
     KettoNum, 
-    HorseName, 
     BirthDate, 
-    SexCode, 
-    HairCode,
+    SexCode,
     Sire_KettoNum, 
     Dam_KettoNum,
-    RegDate,
     BreederCode,
-    SanchiName,
-    Source_System
+    SanchiName
 )
 SELECT 
+    Bamei,
     KettoNum,
-    CAST(Bamei AS NVARCHAR(100)),
     CAST(BirthDate AS DATE),
     CAST(SexCD AS INT),
-    KeiroCD,
     Ketto3InfoHansyokuNum1,
     Ketto3InfoHansyokuNum2,
-    CAST(RegDate AS DATE),
     BreederCode,
-    CAST(SanchiName AS NVARCHAR(50)),
-    'UMA'
-FROM everydb2.dbo.N_UMA;
+    CAST(SanchiName AS NVARCHAR(50))
+FROM everydb.dbo.N_UMA;
 
-INSERT INTO EDB2Warehouse.dbo.Dim_Horse (
-    KettoNum, 
-    HorseName, 
+INSERT INTO EDBWarehouse.dbo.Dim_Horse (
+    Bamei,
+    KettoNum,
     BirthDate, 
-    SexCode, 
-    HairCode,
+    SexCode,
     Sire_KettoNum, 
     Dam_KettoNum,
-    RegDate,
     BreederCode,
-    SanchiName,
-    Source_System
+    SanchiName
 )
 SELECT 
+    Bamei,
     KettoNum,
-    CAST(Bamei AS NVARCHAR(100)),
-    CAST(CONCAT(BirthYear, '0101') AS DATE),
+    ISNULL(
+        DATEFROMPARTS(NULLIF(BirthYear, '0000'), 1, 1), 
+        '1900-01-01'
+    ),
     0,
-    N'00',
     ISNULL(HansyokuFNum, '0000000000'),
-    ISNULL(HansyokuMNum, '0000000000'),
-    NULL,                                        
+    ISNULL(HansyokuMNum, '0000000000'),         
     '00000000',                                   
-    ISNULL(NULLIF(TRIM(SanchiName), ''), N'不詳'),  
-    'HANSYOKU'
-FROM everydb2.dbo.N_HANSYOKU h
+    ISNULL(NULLIF(TRIM(SanchiName), ''), N'不詳')
+FROM everydb.dbo.N_HANSYOKU h
 WHERE NOT EXISTS (
-    SELECT 1 FROM EDB2Warehouse.dbo.Dim_Horse d 
+    SELECT 1 FROM EDBWarehouse.dbo.Dim_Horse d 
     WHERE d.KettoNum = h.KettoNum
 );

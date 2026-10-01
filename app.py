@@ -1,8 +1,10 @@
 import streamlit as st
-import pandas as pd
 import os
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
+from modules.predictions import pred_section_view
+from modules.training import training_section_view
+from modules.analysis import analysis_section_view
 
 load_dotenv()
 
@@ -13,15 +15,17 @@ env_database = os.getenv("DATABASE")
 params = f"DRIVER={{{env_driver}}};SERVER={env_host};DATABASE={env_database};Trusted_Connection=yes"
 db = create_engine(f"mssql+pyodbc:///?odbc_connect={params}")
 
-def table_to_df(table_name):
-    df = pd.read_sql_table(table_name, db)
-    return df
-
 #Main app logic
 st.set_page_config(layout="wide")
 st.title("Dashboard")
 
-st.header("Upcoming Races")
-upcoming_race_df = table_to_df("N_SCHEDULE")
-st.dataframe(upcoming_race_df, width="stretch")
+tab1, tab2, tab3 = st.tabs(["Predictions", "Training", "Analysis"])
+with tab1:
+    pred_section_view.render(db)
+with tab2:
+    training_section_view.render(db)
+with tab3:
+    analysis_section_view.render(db)
+
+
 

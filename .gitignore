@@ -1,3 +1,6 @@
 venv
 .env
 utils/db_update_scripts/
+**/__pycache__/
+**/models
+**/statistics

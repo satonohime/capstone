@@ -1,4 +1,4 @@
-INSERT INTO EDB2Warehouse.dbo.Fact_Results (
+INSERT INTO EDBWarehouse.dbo.Fact_Results (
     Race_SK,
     Horse_SK,
     JockeyCode,
@@ -37,12 +37,12 @@ SELECT
     --Use same split from Dim_Race
     dr.Data_Usage_Type
 
-FROM everydb2.dbo.N_UMA_RACE ur
-INNER JOIN EDB2Warehouse.dbo.Dim_Race dr 
+FROM everydb.dbo.N_UMA_RACE ur
+INNER JOIN EDBWarehouse.dbo.Dim_Race dr 
     ON ur.Year = dr.Year 
     AND ur.MonthDay = dr.MonthDay 
     AND ur.JyoCD = dr.JyoCD 
     AND ur.RaceNum = dr.RaceNum
-INNER JOIN EDB2Warehouse.dbo.Dim_Horse dh 
+INNER JOIN EDBWarehouse.dbo.Dim_Horse dh 
     ON ur.KettoNum = dh.KettoNum
 WHERE ur.DataKubun = '7'; --Only finalized results
