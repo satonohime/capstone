@@ -7,3 +7,5 @@ utils/db_update_scripts/
 .vscode
 catboost_info
 .streamlit
+*.parquet
+ml_training/sidecars/*.json
