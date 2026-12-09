@@ -4,3 +4,6 @@ utils/db_update_scripts/
 **/__pycache__/
 **/models
 **/statistics
+.vscode
+catboost_info
+.streamlit

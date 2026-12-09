@@ -17,6 +17,7 @@ def clear_warehouse(engine):
         'TRUNCATE TABLE Fact_Results;',
         'TRUNCATE TABLE Dim_Race;',
         'TRUNCATE TABLE Dim_Horse;'
+        'DROP VIEW v_ML_Training_Data'
     ]
     for query in queries:
         with engine.begin() as conn:
@@ -43,4 +44,5 @@ if __name__ == '__main__':
     run_sql_file(f'{etl_dir}/dim_horse_ETL.sql', engine)
     run_sql_file(f'{etl_dir}/dim_race_ETL.sql', engine)
     run_sql_file(f'{etl_dir}/fact_results_ETL.sql', engine)
+    run_sql_file(f'{etl_dir}/training_view.sql', engine)
     

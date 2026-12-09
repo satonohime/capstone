@@ -1,0 +1,87 @@
+{
+  "model_name": "ensemble_benter_v4_no_market_anchor",
+  "model_type": "ensemble",
+  "created_at_utc": "2026-11-26T21:12:21.712961+00:00",
+  "num_features": 34,
+  "features": [
+    "Gate_No",
+    "Bracket_No",
+    "Assigned_Weight_kg",
+    "Body_Weight_kg",
+    "Body_Weight_Delta_kg",
+    "Weight_Burden_Ratio",
+    "Days_Since_Last_Race",
+    "Career_Starts",
+    "Career_Win_Rate",
+    "Career_Top3_Rate",
+    "L3_Avg_Rank",
+    "L3_Avg_Margin_Sec",
+    "L3_Avg_Last3F",
+    "L3_Avg_First_Corner_Pos_Pct",
+    "Surface_Win_Rate",
+    "Surface_Top3_Rate",
+    "Distance_Win_Rate",
+    "Hist_Nige_Rate",
+    "Hist_Senko_Rate",
+    "Hist_Sashi_Rate",
+    "Hist_Oikomi_Rate",
+    "Is_Jockey_Switch",
+    "Jockey_90D_Win_Rate",
+    "Jockey_90D_Top3_Rate",
+    "Sire_3Y_Starts",
+    "Sire_3Y_Win_Rate",
+    "Sire_3Y_Top3_Rate",
+    "Sire_Surface_Top3_Rate",
+    "Sire_DistCat_Top3_Rate",
+    "BMS_3Y_Top3_Rate",
+    "BMS_Surface_Top3_Rate",
+    "Dam_Own_Career_Starts",
+    "Dam_Own_Win_Rate",
+    "Dominant_Running_Style"
+  ],
+  "base_models": [
+    "catboost_no_market_pedigree_2016_2025_v2",
+    "lgbm_no_market_pedigree_2016_2025_v2",
+    "softmax_no_market_pedigree_2016_2025_v2",
+    "tabnet_no_market_pedigree_2016_2025_v2",
+    "xgboost_no_market_pedigree_2016_2025_v2"
+  ],
+  "temperatures": {
+    "catboost_no_market_pedigree_2016_2025_v2": 0.82837,
+    "lgbm_no_market_pedigree_2016_2025_v2": 0.84281,
+    "softmax_no_market_pedigree_2016_2025_v2": 0.98748,
+    "tabnet_no_market_pedigree_2016_2025_v2": 0.90903,
+    "xgboost_no_market_pedigree_2016_2025_v2": 0.84938
+  },
+  "weights": {
+    "catboost_no_market_pedigree_2016_2025_v2": 0.19914,
+    "lgbm_no_market_pedigree_2016_2025_v2": 0.19986,
+    "softmax_no_market_pedigree_2016_2025_v2": 0.20051,
+    "tabnet_no_market_pedigree_2016_2025_v2": 0.20048,
+    "xgboost_no_market_pedigree_2016_2025_v2": 0.20001
+  },
+  "market_beta": 0.40302,
+  "tuning_config": {
+    "use_market_anchor": true,
+    "beta_max": 1.5,
+    "beta_reg_strength": 0.0,
+    "beta_prior": 0.4,
+    "fit_temperatures": true,
+    "temp_bounds": [
+      0.5,
+      2.0
+    ],
+    "weight_reg_strength": 0.0
+  },
+  "extra_metadata": {
+    "architecture": "ensemble",
+    "validation_metrics": {
+      "Mean_NDCG@3": 0.5139,
+      "Top1_Win_Rate": 0.2928,
+      "Top3_Place_Rate": 0.6106,
+      "LogLoss": 0.213
+    },
+    "oof_rows": 46163,
+    "oof_races": 3323
+  }
+}
