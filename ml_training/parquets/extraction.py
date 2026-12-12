@@ -92,6 +92,8 @@ def main():
     filename = args.filename or f"prerace_features_{args.dataset_type}_{args.start_year}_{args.end_year}.parquet"
     final_path = os.path.join(output_dir, filename)
     temp_path = f"{final_path}.tmp"
+    if args.filename and os.path.exists(final_path):
+        print(f"[WARNING] Overwriting existing file: {final_path}")
 
     proc_name = STORED_PROC_MAP[args.dataset_type]
 

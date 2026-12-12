@@ -1,10 +1,40 @@
 import os
+import re
 import subprocess
 import sys
 
+import numpy as np
 import pandas as pd
+import plotly.express as px
 import pyarrow.parquet as pq
 import streamlit as st
+
+# Optional training_utils import for feature-set detection & sanitization
+_CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.abspath(os.path.join(_CURRENT_DIR, ".."))
+for _p in (_CURRENT_DIR, _PROJECT_ROOT, os.getenv("ML_TRAINING_DIR")):
+    if _p and os.path.exists(os.path.join(_p, "training_utils.py")):
+        if _p not in sys.path:
+            sys.path.insert(0, _p)
+        break
+
+try:
+    from ml_training.training_utils import (
+        detect_feature_set_from_parquet,
+        get_feature_columns,
+        sanitize_feature_dataframe,
+    )
+except ModuleNotFoundError:
+    try:
+        from training_utils import (
+            detect_feature_set_from_parquet,
+            get_feature_columns,
+            sanitize_feature_dataframe,
+        )
+    except ModuleNotFoundError:
+        detect_feature_set_from_parquet = None
+        get_feature_columns = None
+        sanitize_feature_dataframe = None
 
 
 DATASET_PROFILES = {
@@ -13,6 +43,20 @@ DATASET_PROFILES = {
     "Market + Pedigree Stats": "market_pedigree",
     "Market-Blind + Pedigree Stats": "no_market_pedigree",
 }
+
+
+def normalize_parquet_filename(raw_name: str) -> str:
+    """Sanitizes a user-provided filename and ensures a single .parquet suffix."""
+    base = os.path.basename(raw_name.strip())
+    if not base:
+        return ""
+    if base.lower().endswith(".parquet"):
+        base = base[:-8]
+    # Replace unsafe characters with underscores while keeping letters, numbers, -, and _
+    safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    if not safe_stem:
+        return ""
+    return f"{safe_stem}.parquet"
 
 
 def get_parquet_files() -> tuple[str | None, list[str]]:
@@ -99,8 +143,8 @@ def render_data_pipeline_actions():
     """Renders warehouse update, dataset feature profile selector, year range, and execution triggers."""
     st.subheader("Data Pipeline")
 
-    col_profile, col_start, col_end, _ = st.columns(
-        [3.0, 1.2, 1.2, 4.6], gap="small"
+    col_profile, col_start, col_end, col_name = st.columns(
+        [2.8, 1.1, 1.1, 3.0], gap="small"
     )
     with col_profile:
         selected_profile_label = st.selectbox(
@@ -127,6 +171,20 @@ def render_data_pipeline_actions():
             step=1,
             key="ops_extract_end_year",
         )
+    with col_name:
+        raw_filename = st.text_input(
+            "Output Parquet Name (Optional)",
+            value="",
+            placeholder="e.g. no_market_pedigree_v2",
+            help="Leave blank to use extraction.py's default filename. .parquet is added automatically.",
+            key="ops_extract_output_name",
+        )
+
+    normalized_name = normalize_parquet_filename(raw_filename)
+    if raw_filename.strip() and normalized_name:
+        st.caption(f"Will save as: `{normalized_name}`")
+    elif raw_filename.strip() and not normalized_name:
+        st.caption("Filename contained only invalid characters; default name will be used.")
 
     col_wh, col_ext, _ = st.columns([1.5, 1.5, 7], gap="small")
     with col_wh:
@@ -153,16 +211,20 @@ def render_data_pipeline_actions():
         else:
             dataset_type = DATASET_PROFILES[selected_profile_label]
             extraction_script = os.path.join(parquet_dir, "extraction.py")
+            extra_args = [
+                "--dataset-type",
+                dataset_type,
+                "--start-year",
+                str(int(start_year)),
+                "--end-year",
+                str(int(end_year)),
+            ]
+            if normalized_name:
+                extra_args.extend(["--filename", normalized_name])
+
             succeeded = run_external_script(
                 extraction_script,
-                extra_args=[
-                    "--dataset-type",
-                    dataset_type,
-                    "--start-year",
-                    str(int(start_year)),
-                    "--end-year",
-                    str(int(end_year)),
-                ],
+                extra_args=extra_args,
             )
             if succeeded:
                 st.cache_data.clear()
@@ -198,6 +260,55 @@ def load_parquet_preview(
         else pd.DataFrame()
     )
     return df, info
+
+
+@st.cache_data(ttl=300, show_spinner="Computing feature correlations...")
+def compute_parquet_correlations(
+    file_path: str, file_mtime: float, method: str, sample_rows: int
+) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
+    """Computes feature-to-feature and feature-to-target correlation matrices."""
+    df = pd.read_parquet(file_path)
+    if sample_rows > 0 and len(df) > sample_rows:
+        df = df.sample(n=sample_rows, random_state=42)
+
+    feature_cols: list[str] = []
+    if detect_feature_set_from_parquet and get_feature_columns:
+        try:
+            fset = detect_feature_set_from_parquet(file_path)
+            feature_cols = [c for c in get_feature_columns(fset) if c in df.columns]
+        except Exception:
+            feature_cols = []
+
+    if not feature_cols:
+        exclude = {
+            "Race_SK",
+            "Race_Year",
+            "Gate_No",
+            "Label_Win",
+            "Label_Top3",
+            "Target_Finish_Rank",
+        }
+        feature_cols = [
+            c
+            for c in df.select_dtypes(include=[np.number]).columns
+            if c not in exclude
+        ]
+
+    if sanitize_feature_dataframe and feature_cols:
+        df = sanitize_feature_dataframe(df, feature_cols)
+
+    X = df[feature_cols].apply(pd.to_numeric, errors="coerce")
+    corr_mat = X.corr(method=method)
+
+    targets = [c for c in ("Label_Win", "Odds", "Ninki") if c in df.columns]
+    target_corr = pd.DataFrame()
+    if targets and not X.empty:
+        target_corr = pd.DataFrame({
+            t: X.corrwith(pd.to_numeric(df[t], errors="coerce"), method=method)
+            for t in targets
+        }).sort_values(by=targets[0], key=lambda s: s.abs(), ascending=False)
+
+    return corr_mat, target_corr, feature_cols
 
 
 def render_parquet_viewer():
@@ -249,7 +360,9 @@ def render_parquet_viewer():
         m3.metric("File Size", f"{info['size_mb']:.2f} MB")
         m4.metric("Row Groups", info["num_row_groups"])
 
-        tab_data, tab_schema = st.tabs(["Data Preview", "Column Schema & Nulls"])
+        tab_data, tab_schema, tab_corr = st.tabs(
+            ["Data Preview", "Column Schema & Nulls", "Feature Correlations"]
+        )
 
         with tab_data:
             st.dataframe(df_preview, use_container_width=True)
@@ -267,6 +380,93 @@ def render_parquet_viewer():
                 ],
             })
             st.dataframe(schema_df, use_container_width=True, hide_index=True)
+
+        with tab_corr:
+            c1, c2, c3 = st.columns([1.2, 1.8, 1.4])
+            with c1:
+                corr_method = st.radio(
+                    "Correlation Method",
+                    options=["spearman", "pearson"],
+                    horizontal=True,
+                    key="ops_corr_method",
+                )
+            with c2:
+                corr_thresh = st.slider(
+                    "High-Correlation Threshold (|r|)",
+                    min_value=0.50,
+                    max_value=0.99,
+                    value=0.80,
+                    step=0.05,
+                    key="ops_corr_thresh",
+                )
+            with c3:
+                sample_rows = st.number_input(
+                    "Max Rows (0 = Full File)",
+                    min_value=0,
+                    max_value=500_000,
+                    value=100_000,
+                    step=25_000,
+                    key="ops_corr_sample_rows",
+                )
+
+            if st.button("Compute Correlations", type="primary", key="ops_corr_run_btn"):
+                st.session_state["ops_corr_ready_key"] = (
+                    selected_path,
+                    file_mtime,
+                    corr_method,
+                    int(sample_rows),
+                )
+
+            ready_key = st.session_state.get("ops_corr_ready_key")
+            current_key = (selected_path, file_mtime, corr_method, int(sample_rows))
+
+            if ready_key == current_key:
+                corr_mat, target_corr, fcols = compute_parquet_correlations(
+                    selected_path, file_mtime, corr_method, int(sample_rows)
+                )
+
+                if corr_mat.empty:
+                    st.info("No numeric feature columns available for correlation.")
+                else:
+                    st.caption(f"Evaluated **{len(fcols)}** feature columns using `{corr_method}` correlation.")
+                    fig = px.imshow(
+                        corr_mat,
+                        color_continuous_scale="RdBu_r",
+                        zmin=-1,
+                        zmax=1,
+                        aspect="auto",
+                        height=650,
+                        title=f"Feature Correlation Matrix ({corr_method.title()})",
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
+
+                    mask = np.triu(np.ones(corr_mat.shape, dtype=bool), k=1)
+                    pairs_df = (
+                        corr_mat.where(mask)
+                        .stack()
+                        .rename("r")
+                        .reset_index()
+                        .rename(columns={"level_0": "Feature A", "level_1": "Feature B"})
+                    )
+                    pairs_df["|r|"] = pairs_df["r"].abs()
+                    flagged = pairs_df[pairs_df["|r|"] >= corr_thresh].sort_values(
+                        "|r|", ascending=False
+                    )
+
+                    col_pairs, col_targets = st.columns([1.3, 1.0])
+                    with col_pairs:
+                        st.markdown(f"**Pairs with `|r| >= {corr_thresh:.2f}` ({len(flagged)})**")
+                        st.dataframe(
+                            flagged.round(4), use_container_width=True, hide_index=True
+                        )
+                    with col_targets:
+                        if not target_corr.empty:
+                            st.markdown("**Correlation with Targets**")
+                            st.dataframe(
+                                target_corr.round(4), use_container_width=True
+                            )
+            else:
+                st.info("Click **Compute Correlations** to analyze the selected Parquet file.")
 
     except Exception as e:
         st.error(f"Failed to read `{selected_parquet}`: {e}")

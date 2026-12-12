@@ -37,12 +37,12 @@ except ModuleNotFoundError:
 load_dotenv()
 
 BASE_FUNDAMENTAL_FEATURES = [
-    "Gate_No",
+    #"Gate_No",
     "Bracket_No",
     "Assigned_Weight_kg",
     "Body_Weight_kg",
     "Body_Weight_Delta_kg",
-    "Weight_Burden_Ratio",
+    #"Weight_Burden_Ratio",
     "Days_Since_Last_Race",
     "Career_Starts",
     "Career_Win_Rate",
@@ -59,7 +59,7 @@ BASE_FUNDAMENTAL_FEATURES = [
     "Hist_Sashi_Rate",
     "Hist_Oikomi_Rate",
     "Is_Jockey_Switch",
-    "Jockey_90D_Win_Rate",
+    #"Jockey_90D_Win_Rate",
     "Jockey_90D_Top3_Rate",
 ]
 

@@ -175,20 +175,67 @@ def discover_exported_models() -> Dict[str, dict]:
     return registry
 
 
+def _extract_positive_class_scores(out_src: Any) -> Optional[np.ndarray]:
+    """Extracts class-1 probabilities when out_src is a sequence/array of {label: prob} dicts."""
+    if isinstance(out_src, (list, tuple)):
+        items = out_src
+    elif isinstance(out_src, np.ndarray) and out_src.dtype == object:
+        items = out_src.ravel().tolist()
+    else:
+        return None
+
+    if not items or not isinstance(items[0], dict):
+        return None
+
+    scores = np.empty(len(items), dtype=np.float32)
+    for i, d in enumerate(items):
+        if not isinstance(d, dict):
+            scores[i] = 0.0
+            continue
+        for key in (1, "1", True, "true"):
+            if key in d:
+                scores[i] = float(d[key])
+                break
+        else:
+            vals = list(d.values())
+            scores[i] = float(vals[-1]) if vals else 0.0
+    return scores
+
+
 def extract_universal_race_probs(
-    df_eval: pd.DataFrame, onnx_outputs: list, model_meta: dict
+    df_eval: pd.DataFrame,
+    onnx_outputs: list,
+    model_meta: dict,
+    model_name: str = "",
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Extracts 1D raw scores and race-normalized probabilities from any ONNX model."""
     out_src = (
         onnx_outputs[1]
-        if len(onnx_outputs) >= 2 and hasattr(onnx_outputs[1], "ndim")
+        if len(onnx_outputs) >= 2 and onnx_outputs[1] is not None
         else onnx_outputs[0]
     )
-    arr = np.asarray(out_src)
-    raw_scores = arr[:, 1] if arr.ndim == 2 and arr.shape[1] >= 2 else arr.ravel()
-    raw_scores = np.nan_to_num(raw_scores.astype(np.float32), nan=0.0)
 
-    arch = _get_model_arch("", model_meta).lower()
+    dict_scores = _extract_positive_class_scores(out_src)
+    if dict_scores is not None:
+        raw_scores = dict_scores
+    else:
+        arr = np.asarray(out_src)
+        if arr.dtype == object:
+            raw_scores = np.array(
+                [
+                    float(np.asarray(x).ravel()[-1]) if np.size(x) > 0 else 0.0
+                    for x in arr.ravel()
+                ],
+                dtype=np.float32,
+            )
+        else:
+            raw_scores = (
+                arr[:, 1] if arr.ndim == 2 and arr.shape[1] >= 2 else arr.ravel()
+            ).astype(np.float32)
+
+    raw_scores = np.nan_to_num(raw_scores, nan=0.0, posinf=0.0, neginf=0.0)
+
+    arch = _get_model_arch(model_name, model_meta).lower()
     is_logit = (
         "softmax" in arch
         or float(np.min(raw_scores)) < -1e-4
@@ -341,9 +388,9 @@ def run_live_onnx_inference(
 
     onnx_outputs = sess.run(None, feed)
     raw_scores, race_probs = extract_universal_race_probs(
-        df, onnx_outputs, model_meta
+        df, onnx_outputs, model_meta, model_name=model_name
     )
-
+    
     keep_cols = [
         c
         for c in [

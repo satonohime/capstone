@@ -13,8 +13,10 @@ BEGIN
 
     -- Auto-trigger full rebuild mode if the table is currently empty
     IF @FullRebuild = 0 AND NOT EXISTS (SELECT 1 FROM [dbo].[Fact_Results])
+    BEGIN
+        PRINT '[Fact_Results] Table is empty; auto-switching to FULL REBUILD.';
         SET @FullRebuild = 1;
-
+    END;
     -- =================================================================
     -- PHASE A: PRE-LOAD INDEX & TABLE PREPARATION
     -- =================================================================

@@ -89,6 +89,13 @@ class CommonModelExporter:
                 if len(dims) > 0:
                     dims[0].ClearField("dim_value")
                     dims[0].dim_param = "batch_size"
+            elif output.type.HasField("sequence_type"):
+                elem = output.type.sequence_type.elem_type
+                if elem.HasField("tensor_type"):
+                    dims = elem.tensor_type.shape.dim
+                    if len(dims) > 0:
+                        dims[0].ClearField("dim_value")
+                        dims[0].dim_param = "batch_size"
         return onnx_model
 
     @staticmethod
@@ -196,6 +203,7 @@ class CommonModelExporter:
         initial_types: Optional[List[Tuple[str, object]]] = None,
         target_opset: int = 15,
         extra_metadata: Optional[Dict[str, Any]] = None,
+        sample_input: Optional[Union[np.ndarray, pd.DataFrame, Dict[str, np.ndarray]]] = None,
     ) -> str:
         """
         Converts and saves a trained model as an ONNX artifact along with a sidecar JSON.
@@ -256,6 +264,9 @@ class CommonModelExporter:
         # 3. Framework-specific conversions
         if model_type == "catboost":
             estimator.save_model(output_file, format="onnx")
+            loaded_cb = onnx.load(output_file)
+            loaded_cb = CommonModelExporter._set_dynamic_output_batch(loaded_cb)
+            onnx.save_model(loaded_cb, output_file)
 
         elif model_type == "pytorch":
             if torch is None:
@@ -263,7 +274,6 @@ class CommonModelExporter:
                     "PyTorch is required to export torch models. Install via: pip install torch"
                 )
 
-            # Ensure estimator and dummy input are both on CPU prior to ONNX tracing
             estimator = estimator.cpu().eval()
             dummy_input = torch.randn(
                 1, num_features, dtype=torch.float32, device="cpu"
@@ -295,6 +305,7 @@ class CommonModelExporter:
                 ebm_dtypes[col] = "str"
 
             onnx_model = ebm2onnx.to_onnx(estimator, dtype=ebm_dtypes)
+            onnx_model = CommonModelExporter._set_dynamic_output_batch(onnx_model)
             onnx.save_model(onnx_model, output_file)
 
         elif model_type == "lightgbm":
@@ -309,26 +320,45 @@ class CommonModelExporter:
                 f.write(onnx_model.SerializeToString())
 
         elif model_type == "xgboost":
-            onnx_model = onnxmltools.convert_xgboost(
-                model,
-                initial_types=resolved_initial_types,
-                target_opset=target_opset,
-            )
+            try:
+                onnx_model = onnxmltools.convert_xgboost(
+                    model,
+                    initial_types=resolved_initial_types,
+                    target_opset=target_opset,
+                    zipmap=False,
+                )
+            except TypeError:
+                onnx_model = onnxmltools.convert_xgboost(
+                    model,
+                    initial_types=resolved_initial_types,
+                    target_opset=target_opset,
+                )
+            onnx_model = CommonModelExporter._set_dynamic_output_batch(onnx_model)
             with open(output_file, "wb") as f:
                 f.write(onnx_model.SerializeToString())
 
         elif model_type == "sklearn":
-            onnx_model = convert_sklearn(
-                model,
-                initial_types=resolved_initial_types,
-                target_opset=target_opset,
-            )
+            try:
+                onnx_model = convert_sklearn(
+                    model,
+                    initial_types=resolved_initial_types,
+                    target_opset=target_opset,
+                    options={"zipmap": False},
+                )
+            except Exception:
+                onnx_model = convert_sklearn(
+                    model,
+                    initial_types=resolved_initial_types,
+                    target_opset=target_opset,
+                )
+            onnx_model = CommonModelExporter._set_dynamic_output_batch(onnx_model)
             with open(output_file, "wb") as f:
                 f.write(onnx_model.SerializeToString())
 
         else:
             raise ValueError(f"Unsupported model type: {model_type}")
 
+        onnx.checker.check_model(onnx.load(output_file))
         print(f"Successfully exported [{model_type}] model.")
 
         # 4. Save sidecar metadata JSON to SIDECAR_DIR
@@ -349,6 +379,9 @@ class CommonModelExporter:
         }
         CommonModelExporter._save_sidecar(name, sidecar_payload)
 
+        if sample_input is not None:
+            CommonModelExporter.verify_export(output_file, sample_input)
+
         return output_file
 
     @staticmethod
@@ -357,7 +390,7 @@ class CommonModelExporter:
         sample_input: Union[np.ndarray, pd.DataFrame, Dict[str, np.ndarray]],
     ):
         """
-        Verifies that ONNX Runtime can load the model and execute inference.
+        Verifies that ONNX Runtime can load the model, run inference, and produce finite values.
         """
         session = ort.InferenceSession(
             onnx_path, providers=CommonModelExporter._get_ort_providers()
@@ -396,12 +429,23 @@ class CommonModelExporter:
 
         output_info = []
         for i, out in enumerate(outputs):
-            if hasattr(out, "shape"):
-                output_info.append(f"Output[{i}] shape: {out.shape}")
+            if isinstance(out, np.ndarray):
+                output_info.append(f"Output[{i}] shape={out.shape} dtype={out.dtype}")
+                if out.dtype == object:
+                    first_elem = out.ravel()[0] if out.size > 0 else None
+                    print(
+                        f"[WARN] Output[{i}] has object dtype (first elem type={type(first_elem).__name__}); "
+                        "ensure downstream extraction handles dict/sequence outputs."
+                    )
+                elif np.issubdtype(out.dtype, np.number) and not np.all(np.isfinite(out)):
+                    print(f"[WARN] Output[{i}] contains NaN or Inf values.")
             elif isinstance(out, list):
-                output_info.append(f"Output[{i}] records: {len(out)}")
+                first_elem = out[0] if out else None
+                output_info.append(
+                    f"Output[{i}] list len={len(out)} elem_type={type(first_elem).__name__}"
+                )
             else:
-                output_info.append(f"Output[{i}] type: {type(out)}")
+                output_info.append(f"Output[{i}] type={type(out).__name__}")
 
         print(f"ONNX Verification successful! {', '.join(output_info)}")
         return outputs
